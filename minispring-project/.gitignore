@@ -1,0 +1,11 @@
+# Maven 构建产物，覆盖各子模块的 target 目录。
+target/
+
+# IDE 的本地工程配置。
+.idea/
+.vscode/
+*.iml
+
+# 编译产物和本地日志。
+*.class
+*.log
