@@ -1,5 +1,6 @@
 package edu.course.minispring.tests;
 
+import edu.course.demo.venue.CampusNoticeSender;
 import edu.course.demo.venue.EmailNoticeSender;
 import edu.course.demo.venue.VenueOperations;
 import edu.course.demo.venue.VenueService;
@@ -44,12 +45,12 @@ class VenueIntegrationTest {
     }
 
     @Test
-    @DisplayName("T14: @Qualifier 精确选择 emailNotice，而非同类型的其他实现")
+    @DisplayName("T14: @Qualifier 精确选择 emailNotice，而非不同类型的 CampusNoticeSender")
     void t14_qualifierPicksEmailNotice() {
         MiniApplicationContext ctx = new MiniApplicationContext();
         ctx.register("venueStore", VenueStore.class, ScopeType.SINGLETON);
-        // 注册两个 NoticeSender 实现，但 VenueService 用 @Qualifier("emailNotice")
-        ctx.register("otherNotice", EmailNoticeSender.class, ScopeType.SINGLETON);
+        // 注册两个 NoticeSender 实现（不同类名），VenueService 用 @Qualifier("emailNotice")
+        ctx.register("otherNotice", CampusNoticeSender.class, ScopeType.SINGLETON);
         ctx.register("emailNotice", EmailNoticeSender.class, ScopeType.SINGLETON);
         ctx.register("venueService", VenueService.class, ScopeType.SINGLETON);
         ctx.start();
@@ -60,12 +61,12 @@ class VenueIntegrationTest {
             assertEquals("场地已登记:A-100:行政楼101", receipt);
             assertEquals(1, service.getRegisteredCount());
 
-            // emailNotice 有一次通知，otherNotice 一次没有
+            // emailNotice 有一次通知，CampusNoticeSender 一次没有
             EmailNoticeSender emailNotice = (EmailNoticeSender) ctx.getBean("emailNotice");
-            EmailNoticeSender otherNotice = (EmailNoticeSender) ctx.getBean("otherNotice");
+            CampusNoticeSender otherNotice = (CampusNoticeSender) ctx.getBean("otherNotice");
             assertEquals(1, emailNotice.getSendCount());
             assertEquals(0, otherNotice.getSendCount(),
-                    "@Qualifier 应精确选择 emailNotice，otherNotice 不应被调用");
+                    "@Qualifier(\"emailNotice\") 应精确按名称选择 EmailNoticeSender，CampusNoticeSender 不应被调用");
         } finally {
             ctx.close();
         }
