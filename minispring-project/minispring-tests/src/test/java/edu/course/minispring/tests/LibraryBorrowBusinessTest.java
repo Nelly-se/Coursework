@@ -117,6 +117,28 @@ class LibraryBorrowBusinessTest {
     }
 
     @Test
+    @DisplayName("T15/B05: AVAILABLE 和 MAINTENANCE 归还均拒绝，状态、记录和事件不变")
+    void t15_returnNonBorrowedBooksIsRejectedWithoutSideEffects() {
+        Fixture fx = Fixture.create();
+        try {
+            fx.catalog.add(Book.available("B-AVAILABLE"));
+            fx.catalog.add(Book.maintenance("B-MAINTENANCE"));
+
+            assertThrows(IllegalStateException.class, () -> fx.operations.returnBook("B-AVAILABLE"));
+            assertEquals("AVAILABLE", fx.catalog.getRequired("B-AVAILABLE").getStateName());
+            assertEquals(0, fx.operations.getRecordCount());
+            assertEquals(0, fx.publisher.getPublishCount());
+
+            assertThrows(IllegalStateException.class, () -> fx.operations.returnBook("B-MAINTENANCE"));
+            assertEquals("MAINTENANCE", fx.catalog.getRequired("B-MAINTENANCE").getStateName());
+            assertEquals(0, fx.operations.getRecordCount());
+            assertEquals(0, fx.publisher.getPublishCount());
+        } finally {
+            fx.close();
+        }
+    }
+
+    @Test
     @DisplayName("T15: 通过真实容器按 LibraryOperations 接口获取并调用被监控的借阅方法")
     void t15_borrowThroughContainerInterface() {
         Fixture fx = Fixture.create();

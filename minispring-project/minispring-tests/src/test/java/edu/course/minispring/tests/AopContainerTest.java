@@ -2,9 +2,13 @@ package edu.course.minispring.tests;
 
 import edu.course.minispring.MiniApplicationContext;
 import edu.course.minispring.ScopeType;
+import edu.course.minispring.aop.InterceptorTrace;
 import edu.course.minispring.tests.aop.DemoTarget;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Proxy;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -30,14 +34,21 @@ class AopContainerTest {
         ctx.start();
 
         try {
-            // 按接口获取 ServiceA → 被代理后返回的 ServiceA 持有代理 DemoTarget
-            ServiceA a = (ServiceA) ctx.getBean(ServiceA.class);
-            // 这个 demo 必须是代理（不是 DemoTargetImpl 原对象）
+            // ServiceA 本身不增强，但它通过构造器注入的 DemoTarget 应是最终代理。
+            ServiceA a = ctx.getBean(ServiceA.class);
             DemoTarget injected = a.getDemo();
-            assertNotSame(new edu.course.minispring.tests.aop.DemoTargetImpl(), injected,
-                    "注入的 DemoTarget 应该是代理，不是原始 target");
-            // 代理仍能正常调用
-            assertEquals("hello, Bob", injected.greet("Bob"));
+            assertTrue(Proxy.isProxyClass(injected.getClass()), "注入的对象必须确实是 JDK 代理");
+            assertSame(ctx.getBean(DemoTarget.class), injected,
+                    "构造器注入与外部获取应复用同一最终单例代理");
+
+            InterceptorTrace.startCapture();
+            List<String> trace;
+            try {
+                assertEquals("hello, Bob", injected.greet("Bob"));
+            } finally {
+                trace = InterceptorTrace.stopCapture();
+            }
+            assertEquals(List.of("log-enter", "timer-start", "timer-end", "log-exit"), trace);
         } finally {
             ctx.close();
         }
@@ -55,6 +66,7 @@ class AopContainerTest {
             Object second = ctx.getBean("demoTarget");
 
             assertInstanceOf(DemoTarget.class, first);
+            assertTrue(Proxy.isProxyClass(first.getClass()));
             assertSame(first, second, "singleton 缓存应返回同一代理实例");
         } finally {
             ctx.close();

@@ -1,8 +1,8 @@
 # MiniSpring 综合大作业
 
-本项目按照任务书实现有限范围的 Java IoC/AOP 框架，并使用场地登记和图书借阅验证框架。容器核心（成员1、2）、AOP 和场地登记（成员3）、图书借阅主流程（成员4），以及借阅事件、通知、审计和短信适配（成员5）均已接入。两套业务的运行方式见“两套业务的演示及测试状态”，最近一次全量验证见“集成验证结果”。下文的“步骤一至五”是成员1阶段性交付时的历史记录，保留原文。
+本项目按照任务书实现有限范围的 Java IoC/AOP 框架，并使用场地登记和图书借阅验证框架。容器核心（成员1、2）、AOP 和场地登记（成员3）、图书借阅主流程（成员4），以及借阅事件、通知、审计和短信适配（成员5）均已接入。两套业务的运行方式见“两套业务的演示及测试状态”，耗时补齐和测试映射分别见收尾第一、二阶段，最新119项测试及V01—V02、L01—L08验收结果见“收尾第三阶段业务验收”和 [业务验收记录](ACCEPTANCE.md)。下文的“步骤一至五”是成员1阶段性交付时的历史记录，保留原文。
 
-接手开发前请阅读 [成员1阶段性交接说明](HANDOFF.md)，其中区分当前已有接口、成员2—5的接入职责、验证基线和仓库提交清单。仓库已提供 `.gitignore` 排除各模块的构建产物与 IDE 本地配置。
+当前构建与验收以本 README 和 [ACCEPTANCE.md](ACCEPTANCE.md) 为准。[HANDOFF.md](HANDOFF.md) 保留成员1早期交接记录，并在开头标明合并后的状态。仓库已提供 `.gitignore` 排除各模块的构建产物与 IDE 本地配置。
 
 ## 环境要求
 
@@ -41,6 +41,7 @@ mvn -version
 
 ```powershell
 Set-Location 'F:\软件框架与设计模式实践\大作业\minispring-project'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 ```
 
 检查模块配置：
@@ -174,7 +175,7 @@ Scope 的调用前提是核心工厂已完成名称查找，并传入成功创�
 ```powershell
 mvn -pl demo-venue -am compile
 # Windows PowerShell（类路径分隔符为 ;）
-java -cp "minispring-core/target/classes;demo-venue/target/classes" edu.course.demo.venue.VenueDemo
+java "-Dstdout.encoding=UTF-8" "-Dstderr.encoding=UTF-8" -cp "minispring-core/target/classes;demo-venue/target/classes" edu.course.demo.venue.VenueDemo
 ```
 
 ```bash
@@ -195,7 +196,7 @@ mvn -pl minispring-tests -am test "-Dtest=VenueIntegrationTest" "-Dsurefire.fail
 ```powershell
 mvn -pl demo-library -am compile
 # Windows PowerShell（类路径分隔符为 ;）
-java -cp "minispring-core/target/classes;demo-library/target/classes" edu.course.demo.library.LibraryDemo
+java "-Dstdout.encoding=UTF-8" "-Dstderr.encoding=UTF-8" -cp "minispring-core/target/classes;demo-library/target/classes" edu.course.demo.library.LibraryDemo
 ```
 
 ```bash
@@ -258,7 +259,7 @@ mvn -pl minispring-tests -am test "-Dtest=LibraryBorrowBusinessTest,BorrowEventN
 | --- | --- | --- |
 | BeanDefinitionRegistryTest | 14 | T01、T05、T06 的查找规则 |
 | ScopeTest | 9 | 作用域策略（该测试注明不代替真实容器的 T02、T03） |
-| MetricsBeanFactoryTest | 10 | T12、T13 |
+| MetricsBeanFactoryTest | 10 | T12、T13 的装饰器独立规则；真实容器验证见收尾第二阶段 |
 | MiniApplicationContextStateTest | 10 | 状态与补充异常 |
 | ConstructorInjectionTest | 6 | T04—T06 |
 | ConstructorValidationTest | 3 | 构造器异常 |
@@ -273,15 +274,121 @@ mvn -pl minispring-tests -am test "-Dtest=LibraryBorrowBusinessTest,BorrowEventN
 | LibrarySmsIntegrationTest | 5 | T18 |
 | 合计 | 97 | |
 
-“对应编号”只按测试类的注释和显示名称归类，各成员仍应以本人交付说明为准核对。T16—T18 的细节见 [成员5交付说明](demo-library/MEMBER5.md)。
+上表保留成员5当时97项测试的执行数。原有替身测试不能代替真实容器的 T12、T13，最新验证映射见收尾第二阶段。T16—T18 的细节见 [成员5交付说明](demo-library/MEMBER5.md)。
+
+## 收尾第一阶段实际耗时
+
+TimingInterceptor 在调用目标前记录 System.nanoTime()，在 finally 中计算前后差值，并输出实际方法名和纳秒值，例如 `elapsed reserve: 12345 ns`。示例数字只说明格式，实际数值随每次执行变化。
+
+正常返回和抛出异常都会记录耗时。业务返回值和原异常继续传递，未标注 @Monitored 的方法不执行计时。耗时输出独立于 InterceptorTrace 的捕获开关，原有 log-enter、timer-start、timer-end、log-exit 轨迹保持原格式；计时记录也不改变日志外层、计时内层的顺序。
+
+本阶段只修改计时实现，未增加日志框架、额外配置或其他选做功能。TimingInterceptorTest 使用真实 JDK 代理验证以下行为：
+
+- 正常调用输出方法名、纳秒单位及合法数值，目标执行一次，责任链顺序正确。
+- 测量覆盖目标内部工作且不超过整个代理调用耗时，不设置固定毫秒数门槛。
+- 异常调用仍记录耗时，两层结束逻辑执行，并传播同一个业务异常对象。
+- 未监控的方法不输出耗时，多次监控调用每次输出一条结果。
+- 无须开启轨迹捕获也能查看耗时。
+
+运行本阶段专项测试：
+
+```powershell
+mvn -pl minispring-tests -am test "-Dtest=TimingInterceptorTest" "-Dsurefire.failIfNoSpecifiedTests=false"
+```
+
+全量回归仍使用 `mvn clean verify`。
+
+2026年12月16日，在 Windows 本机执行 `mvn clean verify`：新增 TimingInterceptorTest 的5项测试全部通过，原有97项测试全部通过，共102项，失败0、错误0、跳过0。父工程和四个子模块全部 SUCCESS，最终 BUILD SUCCESS，退出码为0。测试报告位于 `minispring-tests/target/surefire-reports/`。
+
+本节记录第一阶段完成实际耗时及专项测试时的102项结果；真实容器统计和作用域完整计数的后续补测结果见下一节。
+
+## 收尾第二阶段正式测试
+
+本阶段补齐真实容器参与的自动化验证，没有使用生产代码中的假创建器或假代理工厂，也没有改变容器和业务规则。所有新增辅助 Bean 都位于独立测试模块。
+
+| 测试文件 | 本阶段工作 |
+| --- | --- |
+| ContainerScopeIntegrationTest.java | 新增5项：名称/接口获取同一单例代理，构造和初始化各一次；普通与增强 prototype 每次创建并各自初始化；单例保留首次注入的 prototype；跨容器单例隔离；原始目标销毁 |
+| ContainerMetricsIntegrationTest.java | 新增8项：真实 Context 的两次成功一次失败、两种外部入口、递归依赖不计数、非获取操作不计数、代理和作用域语义、类型及初始化失败统计、失败后重试 |
+| AopContainerTest.java | 强化既有 T11：检查注入对象确为 JDK 代理，与外部获取是同一引用，实际调用产生拦截器轨迹；不再用“与新建对象不同”证明代理身份 |
+| LifecycleCallbackTest.java | 新增1项：注册顺序与创建顺序不同，销毁仍按初始化完成的逆序；销毁中途失败继续处理其他目标，报告错误，关闭状态正确，重复关闭不再销毁 |
+| MiniApplicationContextStateTest.java | 新增2项：名称和类型获取在 NEW/CLOSED 状态均被拒绝，并按失败请求计数，不提前创建或关闭后重建 |
+| VenueIntegrationTest.java | 强化既有 T14：真实场地服务是 JDK 代理，reserve 调用的拦截器轨迹正确，且原有业务断言仍成立 |
+
+### 任务书测试编号与实际证据
+
+此表按实际断言建立对应关系。一个编号可以由多个用例共同验证，测试用例总数不等于任务书编号数量。
+
+| 编号 | 主要测试类 | 验证内容 |
+| --- | --- | --- |
+| T01 | ContainerScopeIntegrationTest | 显式注册后按名称和业务接口获取成功，返回同一单例对外引用 |
+| T02 | ContainerScopeIntegrationTest | singleton 的最终代理引用相同，目标构造和初始化各一次；目标销毁一次 |
+| T03 | ContainerScopeIntegrationTest | prototype 目标/代理不同，构造次数正确，每个目标初始化一次；不自动销毁；单例内注入的 prototype 不自动刷新 |
+| T04 | ConstructorInjectionTest | 构造器依赖注入及 singleton 依赖复用 |
+| T05 | ConstructorInjectionTest | 同类型多候选未限定时明确报告歧义 |
+| T06 | ConstructorInjectionTest | Qualifier 精确选择，名称不存在或类型不兼容明确失败 |
+| T07 | CircularDependencyTest | 完整循环路径、失败后创建标记恢复 |
+| T08 | LifecycleCallbackTest、ContainerScopeIntegrationTest | 初始化和销毁次数、逆序销毁、重复关闭、销毁失败继续清理，以及代理目标销毁和 prototype 边界 |
+| T09 | AopProxyTest、TimingInterceptorTest | 目标执行一次，完整 log-enter → timer-start → target → timer-end → log-exit 顺序，以及实际耗时 |
+| T10 | AopProxyTest、TimingInterceptorTest | 原业务运行时异常传播，计时结束与日志退出仍执行；专项测试断言异常对象身份不变 |
+| T11 | AopContainerTest | 代理经接口注入仍增强，注入与外部获取引用一致，实现类获取失败 |
+| T12 | ContainerMetricsIntegrationTest | 两种外部入口的成功和失败统计；真实 Context 两次成功一次失败得到3/2/1；异常类型及原因保留 |
+| T13 | ContainerMetricsIntegrationTest | 真实递归构造链不增加外部计数；统计不改变 singleton/prototype、代理及失败重试行为 |
+| T14 | VenueIntegrationTest | 真实容器装配场地业务，登记数、回执、通知和增强轨迹正确，Qualifier 选定邮件实现 |
+| T15 | LibraryBorrowBusinessTest | 学生/教师借期、状态转换、归还再借、失败状态与记录及事件不变 |
+| T16 | BorrowEventNotificationTest | 成功事件同步分发，通知与审计各一次，失败不分发 |
+| T17 | SmsNoticeAdapterTest | 第三方调用、接收者与内容、true/false 映射、公开接口约定及组合关系 |
+| T18 | LibrarySmsIntegrationTest | 真实容器短信装配、邮件/短信替换、代理增强轨迹、第三方客户端单例注入 |
+
+任务书要求至少两项补充异常，当前五类均已有用例：
+
+| 补充异常 | 主要测试位置 |
+| --- | --- |
+| 重复注册 | MiniApplicationContextStateTest.duplicateNameIsRejectedThroughContext |
+| 缺失 Bean | ContainerMetricsIntegrationTest.missingNameAndMissingTypeAreBothCountedAsFailures；ConstructorInjectionTest.missingDependencyFailsAndFailedBeanIsNotCached |
+| 多个 public 构造器 | ConstructorValidationTest.classWithTwoPublicConstructorsFailsClearly |
+| 关闭后获取 | MiniApplicationContextStateTest.nameAndTypeRequestsAfterCloseAreRejectedWithoutRecreatingBean |
+| 无接口却标注 Monitored | AopProxyTest.noInterfaceWithMonitoredThrows |
+
+### 第二阶段真实执行结果
+
+2026年12月16日，在 Windows 11、JDK 21.0.8、Maven 3.9.16 环境，从父 POM 目录执行 `mvn clean verify`：18个测试类合计执行118项，失败0、错误0、跳过0，父工程和四个子模块全部 SUCCESS，最终 BUILD SUCCESS，退出码为0。
+
+在第一阶段102项基础上新增16项：作用域集成5项、统计集成8项、生命周期异常1项、状态拒绝2项；原有测试全部回归通过，代理注入与场地增强的既有用例也通过强化后的断言。核心及业务源码在本阶段没有新增修改。
+
+可单独运行本阶段相关测试：
+
+```powershell
+mvn -pl minispring-tests -am test "-Dtest=ContainerScopeIntegrationTest,ContainerMetricsIntegrationTest,AopContainerTest,LifecycleCallbackTest,MiniApplicationContextStateTest,VenueIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false"
+```
+
+完整回归命令仍为 `mvn clean verify`，报告位于 `minispring-tests/target/surefire-reports/`。命令启动时本机仍出现一行 `Access is denied.`，但测试已实际执行且最终退出码为0。第三阶段业务验收结果见下一节；四图、Word和最终打包继续按后续阶段完成。
+
+## 收尾第三阶段业务验收
+
+2026年12月16日，在相同Windows/JDK/Maven环境执行 `mvn clean verify`：18个测试类共119项，失败0、错误0、跳过0，父工程和四个子模块全部SUCCESS，最终BUILD SUCCESS，退出码为0。其中场地、图书借阅、事件通知、短信适配及短信集成五类业务测试共30项，全部通过。
+
+本阶段新增1项非BORROWED图书归还的边界测试，并强化场地记录保存、V02同一代理引用、未监控查询，以及短信借阅状态/记录和失败参数的断言。核心与业务实现未增加修改。
+
+已实际运行 VenueDemo 和 LibraryDemo（默认同时运行邮件、短信两套配置），两个进程退出码均为0，中文正常，监控调用显示真实纳秒耗时。V01—V02、L01—L08均通过，输入、输出、测试对应和实际输出摘录见 [ACCEPTANCE.md](ACCEPTANCE.md)。Windows演示命令已补充带引号的UTF-8输出参数。
+
+本阶段还核对了核心无业务包或Spring/Guice依赖、两个业务模块互不依赖、邮件/短信只替换装配组件等边界。
+
+## 收尾第四阶段设计说明
+
+[DESIGN.md](DESIGN.md) 收录问题、计算、执行、结构四种模型，以及四张可编辑的 Mermaid 图。计算模型涵盖 Bean 获取与图书借阅。设计说明还整理了十一处模式应用、框架和业务的设计决策、显式注册与可选扫描的衔接方式，以及规则与测试的对应证据。
 
 ## 当前范围与限制
 
-- 容器、AOP、统计装饰器和两套业务均已接入，全量测试结果见上一节。T02、T03 在真实容器中的完整断言（如构造次数）还需成员1核对是否齐全。
+- 容器、AOP、统计装饰器和两套业务均已接入。119 项测试和两套业务情境验收见收尾第三阶段，四种模型和四张图见收尾第四阶段。
 - 借阅成功后如果通知发送失败（例如短信网关返回 false），异常会从 `borrow` 传给调用方，而图书状态和借阅记录已经更新。任务书不要求回滚或补偿，因此不做处理。
 - 核心和两个业务模块没有直接放置测试类，会提示 `No tests to run`；测试集中在独立测试模块。
 - 只实现任务书必做内容，不实现组件自动扫描和命令队列。
 - 不开发前端、数据库、登录、HTTP API、真实邮件或短信，不加入并发容器管理、事务、类代理等超出范围的功能。
+
+## 收尾第五阶段 Word 设计文档
+
+仓库根目录的 [MiniSpring项目设计文档.docx](../MiniSpring项目设计文档.docx) 汇编了任务书封面、四种模型、四张嵌入图、十一处模式、两套业务和测试证据。封面的团队信息、成员姓名与学号、个人贡献率和个人体会保留填写位置。
 
 ## 最终提交要求
 

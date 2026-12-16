@@ -7,8 +7,12 @@ import edu.course.demo.venue.VenueService;
 import edu.course.demo.venue.VenueStore;
 import edu.course.minispring.MiniApplicationContext;
 import edu.course.minispring.ScopeType;
+import edu.course.minispring.aop.InterceptorTrace;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Proxy;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -29,11 +33,22 @@ class VenueIntegrationTest {
 
         try {
             VenueOperations service = ctx.getBean(VenueOperations.class);
+            assertTrue(Proxy.isProxyClass(service.getClass()));
 
             // V01 验收场景
-            String receipt = service.reserve("A-801", "教学楼201", "小林");
+            InterceptorTrace.startCapture();
+            String receipt;
+            List<String> trace;
+            try {
+                receipt = service.reserve("A-801", "教学楼201", "小林");
+            } finally {
+                trace = InterceptorTrace.stopCapture();
+            }
+            assertEquals(List.of("log-enter", "timer-start", "timer-end", "log-exit"), trace);
             assertEquals("场地已登记:A-801:教学楼201", receipt);
             assertEquals(1, service.getRegisteredCount());
+            assertTrue(ctx.getBean(VenueStore.class).contains("A-801", "教学楼201"),
+                    "回执正确的同时，也必须真正保存活动编号和场地记录");
 
             EmailNoticeSender notice = ctx.getBean(EmailNoticeSender.class);
             assertEquals(1, notice.getSendCount());
@@ -73,7 +88,7 @@ class VenueIntegrationTest {
     }
 
     @Test
-    @DisplayName("T14: venueService 按接口获取是代理，按实现类获取失败")
+    @DisplayName("T14/V02: 两次获取同一场地代理，未监控查询不增强，按实现类获取失败")
     void t14_venueServiceProxyAccessibleOnlyViaInterface() {
         MiniApplicationContext ctx = new MiniApplicationContext();
         ctx.register("venueStore", VenueStore.class, ScopeType.SINGLETON);
@@ -82,7 +97,19 @@ class VenueIntegrationTest {
         ctx.start();
 
         try {
-            assertNotNull(ctx.getBean(VenueOperations.class));
+            VenueOperations first = ctx.getBean(VenueOperations.class);
+            VenueOperations second = ctx.getBean(VenueOperations.class);
+            assertSame(first, second);
+            assertTrue(Proxy.isProxyClass(first.getClass()));
+
+            InterceptorTrace.startCapture();
+            List<String> trace;
+            try {
+                assertEquals(0, first.getRegisteredCount());
+            } finally {
+                trace = InterceptorTrace.stopCapture();
+            }
+            assertTrue(trace.isEmpty(), "未标注 Monitored 的查询方法不执行增强");
             assertThrows(ClassCastException.class,
                     () -> ctx.getBean(VenueService.class),
                     "代理只实现 VenueOperations 接口，不能转 VenueService 实现类");

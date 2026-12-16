@@ -44,6 +44,8 @@ class SmsNoticeAdapterTest {
         assertEquals("13800000002", ex.getRecipient());
         assertTrue(ex.getMessage().contains("pushText 返回 false"));
         assertEquals(1, client.getPushCount(), "失败时第三方接口也只被调用一次，不重试");
+        assertEquals(List.of("13800000002"), client.getPhones());
+        assertEquals(List.of("借阅成功:B-2，借期30天"), client.getTexts());
     }
 
     @Test

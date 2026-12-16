@@ -40,6 +40,10 @@ class LibrarySmsIntegrationTest {
 
             LegacySmsClient sms = ctx.getBean(LegacySmsClient.class);
             assertEquals(14, record.getLoanDays());
+            assertEquals("13800000001", record.getBorrowerId());
+            assertEquals("B-101", record.getBookId());
+            assertEquals("BORROWED", ctx.getBean(BookCatalog.class).getRequired("B-101").getStateName());
+            assertEquals(1, library.getRecordCount());
             assertEquals(1, sms.getPushCount());
             assertEquals(List.of("13800000001"), sms.getPhones());
             assertEquals(List.of("借阅成功:B-101，借期14天"), sms.getTexts());
@@ -67,6 +71,8 @@ class LibrarySmsIntegrationTest {
             }
 
             assertEquals(List.of("log-enter", "timer-start", "target", "timer-end", "log-exit"), trace);
+            assertEquals(1, library.getRecordCount(), "目标只执行一次，只新增一条借阅记录");
+            assertEquals("BORROWED", ctx.getBean(BookCatalog.class).getRequired("B-102").getStateName());
             assertEquals(1, ctx.getBean(LegacySmsClient.class).getPushCount());
         }
     }
