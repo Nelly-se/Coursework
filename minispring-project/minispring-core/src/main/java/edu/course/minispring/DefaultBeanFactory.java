@@ -80,9 +80,9 @@ public class DefaultBeanFactory implements BeanFactory, AutoCloseable {
         return exposedObject;
     }
 
-    /** 代理接入点：成员3提供 wrapIfNecessary 入口后在此替换；无增强时对外对象即原目标。 */
+    /** 代理接入点：成员3的 AOP 工厂。被初始化完成、写缓存前调用。 */
     private Object wrapIfNecessary(Object target) {
-        return target;
+        return edu.course.minispring.aop.ProxyFactory.wrapIfNecessary(target);
     }
 
     @Override
