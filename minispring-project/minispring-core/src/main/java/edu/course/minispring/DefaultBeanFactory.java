@@ -1,14 +1,24 @@
 package edu.course.minispring;
 
 /**
- * 当前负责定义注册和容器状态，尚未提供 Bean 获取功能。
- * 接入成员2、3后，再实现 BeanFactory 并组织创建、初始化、代理和缓存。
+ * 核心工厂：组织状态检查、定义查找、作用域缓存、创建和销毁流程。
+ * 外部获取经 MetricsBeanFactory 装饰器进入本类；内部依赖解析直接调用
+ * resolveDependency，不经装饰器，因此不计入对外访问统计。
  */
-public class DefaultBeanFactory implements AutoCloseable {
+public class DefaultBeanFactory implements BeanFactory, AutoCloseable {
 
     private final BeanDefinitionRegistry registry = new BeanDefinitionRegistry();
+    private final SingletonScope singletonScope = new SingletonScope();
+    private final PrototypeScope prototypeScope = new PrototypeScope();
+    private final SingletonLifecycle lifecycle = new SingletonLifecycle();
+    private final BeanCreator creator;
     // 状态只在这里保存，Context 不维护第二份状态。
     private ContainerState state = ContainerState.NEW;
+
+    public DefaultBeanFactory() {
+        // 创建器需要回调核心工厂递归解析依赖，构造完成后互相持有引用。
+        this.creator = new BeanCreator(this, lifecycle);
+    }
 
     public void register(String name, Class<?> beanClass, ScopeType scopeType) {
         if (state != ContainerState.NEW) {
@@ -26,13 +36,69 @@ public class DefaultBeanFactory implements AutoCloseable {
     }
 
     @Override
+    public Object getBean(String name) {
+        requireRunning();
+        BeanDefinition definition = registry.getBeanDefinition(name);
+        return getOrCreateBean(definition);
+    }
+
+    @Override
+    public <T> T getBean(Class<T> requiredType) {
+        requireRunning();
+        BeanDefinition definition = registry.resolveBeanDefinition(requiredType, null);
+        return requiredType.cast(getOrCreateBean(definition));
+    }
+
+    /**
+     * 依赖解析入口：创建器逐个解析构造器参数时调用。
+     * 直接走核心获取逻辑，不经过外部统计装饰器。
+     */
+    public Object resolveDependency(Class<?> requiredType, String qualifierName) {
+        requireRunning();
+        BeanDefinition definition = registry.resolveBeanDefinition(requiredType, qualifierName);
+        return getOrCreateBean(definition);
+    }
+
+    private void requireRunning() {
+        if (state != ContainerState.RUNNING) {
+            // 状态拒绝发生在核心工厂，外部请求经由装饰器按失败请求统计。
+            throw new IllegalStateException("容器当前状态不允许获取 Bean，当前状态: " + state);
+        }
+    }
+
+    private Object getOrCreateBean(BeanDefinition definition) {
+        Scope scope = definition.getScopeType() == ScopeType.SINGLETON ? singletonScope : prototypeScope;
+        BeanInstance cached = scope.find(definition.getName());
+        if (cached != null) {
+            // 缓存保存的是最终对外对象；增强时是同一代理，销毁仍使用其原始目标。
+            return cached.getExposedObject();
+        }
+        Object target = creator.createBean(definition);
+        Object exposedObject = wrapIfNecessary(target);
+        // 创建、初始化和代理处理全部成功后才写缓存；失败对象不进入缓存。
+        scope.save(definition.getName(), new BeanInstance(target, exposedObject));
+        return exposedObject;
+    }
+
+    /** 代理接入点：成员3提供 wrapIfNecessary 入口后在此替换；无增强时对外对象即原目标。 */
+    private Object wrapIfNecessary(Object target) {
+        return target;
+    }
+
+    @Override
     public void close() {
         if (state == ContainerState.CLOSED) {
             return;
         }
-        // 当前不能创建 Bean，只需清理定义。生命周期接入后需先销毁单例目标，
-        // 再在 finally 中清理实例缓存和定义，并确保最终状态为 CLOSED。
-        registry.clear();
-        state = ContainerState.CLOSED;
+        try {
+            // 先逆序销毁已成功初始化的单例原始目标，单个失败不阻断其余清理。
+            lifecycle.destroyAll();
+        } finally {
+            // 无论销毁是否报告错误，都必须释放引用并进入 CLOSED，重复 close 不重复清理。
+            singletonScope.clear();
+            prototypeScope.clear();
+            registry.clear();
+            state = ContainerState.CLOSED;
+        }
     }
 }
