@@ -1,6 +1,6 @@
 # MiniSpring 综合大作业
 
-本项目按照任务书实现有限范围的 Java IoC/AOP 框架，并使用场地登记和图书借阅验证框架。当前已建立 Maven 多模块工程骨架，实现成员1步骤二至四的独立组件，以及步骤五中可独立完成的容器状态、注册限制和 Context 委托。尚未实现可获取 Bean 实例的完整容器、注解、业务或演示入口。
+本项目按照任务书实现有限范围的 Java IoC/AOP 框架，并使用场地登记和图书借阅验证框架。容器核心（成员1、2）、AOP 和场地登记（成员3）、图书借阅主流程（成员4），以及借阅事件、通知、审计和短信适配（成员5）均已接入。两套业务的运行方式见“两套业务的演示及测试状态”，最近一次全量验证见“集成验证结果”。下文的“步骤一至五”是成员1阶段性交付时的历史记录，保留原文。
 
 接手开发前请阅读 [成员1阶段性交接说明](HANDOFF.md)，其中区分当前已有接口、成员2—5的接入职责、验证基线和仓库提交清单。仓库已提供 `.gitignore` 排除各模块的构建产物与 IDE 本地配置。
 
@@ -31,7 +31,7 @@ mvn -version
 
 父工程的 `pom.xml` 负责声明四个模块、统一 Java 版本和基本构建插件版本。
 
-核心和两个业务模块的正式代码分别放在各自的 `src/main/java` 目录。独立测试模块的测试类及辅助测试 Bean 放在 `minispring-tests/src/test/java`。当前核心和测试模块已有步骤二至四及步骤五独立部分的代码，两个业务模块的源码目录仍为空。
+核心和两个业务模块的正式代码分别放在各自的 `src/main/java` 目录。独立测试模块的测试类及辅助测试 Bean 放在 `minispring-tests/src/test/java`。两个业务模块各有一个演示入口：`VenueDemo`、`LibraryDemo`。
 
 核心不能依赖业务模块；两个业务模块互不依赖。核心不得引入 Spring、Guice 等现成容器。业务通过公开入口、注解和作用域枚举使用框架，不直接操作框架内部组件。
 
@@ -165,7 +165,58 @@ Scope 的调用前提是核心工厂已完成名称查找，并传入成功创�
 
 ## 两套业务的演示及测试状态
 
-场地登记和图书借阅均尚未实现，因此当前没有可执行的业务演示入口或业务测试。对应成员交付并实际验证后，再补充各业务的准确演示或测试命令；不提前填写不存在的主类和测试类。
+> 本节由成员5在最终集成时更新，命令均在父 `pom.xml` 所在目录执行，结果见文末“集成验证结果”。
+
+### 场地登记（demo-venue）
+
+演示入口为 `edu.course.demo.venue.VenueDemo`，依次运行 V01、V02。装配方式与任务书的“外部调用示例”一致。先编译，再用 `java` 运行：
+
+```powershell
+mvn -pl demo-venue -am compile
+# Windows PowerShell（类路径分隔符为 ;）
+java -cp "minispring-core/target/classes;demo-venue/target/classes" edu.course.demo.venue.VenueDemo
+```
+
+```bash
+# macOS / Linux（类路径分隔符为 :）
+java -cp minispring-core/target/classes:demo-venue/target/classes edu.course.demo.venue.VenueDemo
+```
+
+自动化断言在集成测试 `VenueIntegrationTest`（T14）中，测试用真实容器装配 VenueStore、EmailNoticeSender 和 VenueService：
+
+```powershell
+mvn -pl minispring-tests -am test "-Dtest=VenueIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false"
+```
+
+### 图书借阅（demo-library）
+
+演示入口为 `edu.course.demo.library.LibraryDemo`，依次运行 L01—L08。参数 `email` 只跑邮件配置，`sms` 只跑短信适配器配置，不带参数则两套都跑。先编译，再用 `java` 运行，不需要额外的 Maven 插件：
+
+```powershell
+mvn -pl demo-library -am compile
+# Windows PowerShell（类路径分隔符为 ;）
+java -cp "minispring-core/target/classes;demo-library/target/classes" edu.course.demo.library.LibraryDemo
+```
+
+```bash
+# macOS / Linux（类路径分隔符为 :）
+java -cp minispring-core/target/classes:demo-library/target/classes edu.course.demo.library.LibraryDemo
+```
+
+装配入口为 `LibraryAssembly.createContext(NoticeChannel.EMAIL | SMS)`。两套配置的区别只在 `noticeSender`：邮件配置注册 `MockEmailNoticeSender`；短信配置注册 `LegacySmsClient` 和 `SmsNoticeAdapter`。借阅主流程和监听器在两套配置中完全相同。
+
+图书借阅相关测试：
+
+| 测试类 | 编号 | 负责人 |
+| --- | --- | --- |
+| `LibraryBorrowBusinessTest` | T15 / L01—L05 | 成员4 |
+| `BorrowEventNotificationTest` | T16 | 成员5 |
+| `SmsNoticeAdapterTest` | T17 / L08 | 成员5 |
+| `LibrarySmsIntegrationTest` | T18 / L06、L07 | 成员5 |
+
+```powershell
+mvn -pl minispring-tests -am test "-Dtest=LibraryBorrowBusinessTest,BorrowEventNotificationTest,SmsNoticeAdapterTest,LibrarySmsIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false"
+```
 
 ## 步骤一实际验证结果
 
@@ -199,14 +250,38 @@ Scope 的调用前提是核心工厂已完成名称查找，并传入成功创�
 
 本次只验证真实 Context 的注册、启动、关闭和状态限制，没有创建 Bean，也没有测试获取、依赖解析、真实代理或销毁回调。重复关闭测试不能代替 T08 的销毁次数和逆序验证；关闭后禁止获取的补充异常测试仍待 getBean 实现后执行。命令启动时仍有前述 `Access is denied.` 提示，未影响本次构建和测试。
 
+## 集成验证结果
+
+2026年12月16日，成员5在 `member_5` 分支上完成最终集成验证（基于 `member_4` 分支），环境为 macOS 26.4、OpenJDK 21.0.13.1、Apache Maven 3.10.3。在父 POM 目录执行 `mvn clean verify`：父工程和四个子模块全部 `SUCCESS`，最终 `BUILD SUCCESS`，退出码为 0。共执行 97 项测试，失败 0、错误 0、跳过 0。
+
+| 测试类 | 执行数 | 对应编号 |
+| --- | --- | --- |
+| BeanDefinitionRegistryTest | 14 | T01、T05、T06 的查找规则 |
+| ScopeTest | 9 | 作用域策略（该测试注明不代替真实容器的 T02、T03） |
+| MetricsBeanFactoryTest | 10 | T12、T13 |
+| MiniApplicationContextStateTest | 10 | 状态与补充异常 |
+| ConstructorInjectionTest | 6 | T04—T06 |
+| ConstructorValidationTest | 3 | 构造器异常 |
+| CircularDependencyTest | 2 | T07 |
+| LifecycleCallbackTest | 3 | T08；也在真实容器中验证 singleton 只初始化一次、prototype 每次新建并初始化 |
+| AopProxyTest | 8 | T09、T10 |
+| AopContainerTest | 3 | T11 |
+| VenueIntegrationTest | 3 | T14 |
+| LibraryBorrowBusinessTest | 7 | T15 |
+| BorrowEventNotificationTest | 8 | T16 |
+| SmsNoticeAdapterTest | 6 | T17 |
+| LibrarySmsIntegrationTest | 5 | T18 |
+| 合计 | 97 | |
+
+“对应编号”只按测试类的注释和显示名称归类，各成员仍应以本人交付说明为准核对。T16—T18 的细节见 [成员5交付说明](demo-library/MEMBER5.md)。
+
 ## 当前范围与限制
 
-- 当前已有 Bean 定义、注册表、对象保存、作用域策略、统计装饰器，以及 Context/核心工厂的注册和状态管理；Context 尚不提供获取或统计快照入口，不能运行任务书中的完整调用示例。
-- 构建及独立测试通过也不表示完整 T01—T18 或业务情境已通过。
-- 核心和两个业务模块没有直接放置测试类，会提示 `No tests to run`；已实现部分的测试集中在独立测试模块。空模块打包时可能提示 JAR 为空。
-- 后续只实现任务书必做内容，暂不实现组件自动扫描和命令队列。
+- 容器、AOP、统计装饰器和两套业务均已接入，全量测试结果见上一节。T02、T03 在真实容器中的完整断言（如构造次数）还需成员1核对是否齐全。
+- 借阅成功后如果通知发送失败（例如短信网关返回 false），异常会从 `borrow` 传给调用方，而图书状态和借阅记录已经更新。任务书不要求回滚或补偿，因此不做处理。
+- 核心和两个业务模块没有直接放置测试类，会提示 `No tests to run`；测试集中在独立测试模块。
+- 只实现任务书必做内容，不实现组件自动扫描和命令队列。
 - 不开发前端、数据库、登录、HTTP API、真实邮件或短信，不加入并发容器管理、事务、类代理等超出范围的功能。
-- 对象创建、生命周期和 AOP 尚待成员2、3接入，不使用临时假实现冒充功能完成。
 
 ## 最终提交要求
 
