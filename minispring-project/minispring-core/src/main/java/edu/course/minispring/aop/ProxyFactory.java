@@ -3,6 +3,7 @@ package edu.course.minispring.aop;
 import edu.course.minispring.Monitored;
 
 import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
@@ -106,7 +107,12 @@ public final class ProxyFactory {
                     && targetMethod.isAnnotationPresent(Monitored.class);
 
             if (!shouldEnhance) {
-                return targetMethod.invoke(target, args);
+                try {
+                    return targetMethod.invoke(target, args);
+                } catch (InvocationTargetException ex) {
+                    Throwable cause = ex.getCause();
+                    throw cause == null ? ex : cause;
+                }
             }
 
             MethodInvocation invocation = new MethodInvocation(
